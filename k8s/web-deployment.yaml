@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: myshop-web
+  namespace: myshop
+  labels:
+    app: myshop-web
+    tier: frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: myshop-web
+      tier: frontend
+  template:
+    metadata:
+      labels:
+        app: myshop-web
+        tier: frontend
+    spec:
+      containers:
+      - name: php-apache
+        image: myshop-web:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 80
+          name: http
+        env:
+        - name: DB_HOST
+          valueFrom:
+            secretKeyRef:
+              name: myshop-secrets
+              key: DB_HOST
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: myshop-secrets
+              key: DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: myshop-secrets
+              key: DB_PASSWORD
+        - name: DB_NAME
+          valueFrom:
+            secretKeyRef:
+              name: myshop-secrets
+              key: DB_NAME
+        volumeMounts:
+        - name: images-storage
+          mountPath: /var/www/html/images
+        - name: logs-storage
+          mountPath: /var/www/html/logs
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "200m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /index.php
+            port: 80
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+        readinessProbe:
+          httpGet:
+            path: /index.php
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+      volumes:
+      - name: images-storage
+        persistentVolumeClaim:
+          claimName: myshop-images-pvc
+      - name: logs-storage
+        persistentVolumeClaim:
+          claimName: myshop-logs-pvc

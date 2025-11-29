@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: myshop-config
+  namespace: myshop
+data:
+  # PHP configuration
+  php.ini: |
+    upload_max_filesize = 20M
+    post_max_size = 20M
+    memory_limit = 256M
+    max_execution_time = 300
+    display_errors = Off
+    log_errors = On
+    error_log = /var/www/html/logs/php_errors.log

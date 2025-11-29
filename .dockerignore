@@ -1,0 +1,35 @@
+# Git files
+.git
+.gitignore
+
+# Docker files
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Kubernetes files
+k8s/
+
+# Documentation
+*.md
+README.md
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs (will be mounted as volume)
+logs/*.log
+debug_cart.log
+
+# Temporary files
+*.tmp
+*.temp
+*.cache

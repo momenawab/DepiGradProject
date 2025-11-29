@@ -1,0 +1,42 @@
+---
+# Service for MySQL (ClusterIP - internal only)
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-service
+  namespace: myshop
+  labels:
+    app: mysql
+    tier: database
+spec:
+  type: ClusterIP
+  ports:
+  - port: 3306
+    targetPort: 3306
+    protocol: TCP
+    name: mysql
+  selector:
+    app: mysql
+    tier: database
+
+---
+# Service for Web Application (LoadBalancer - external access)
+apiVersion: v1
+kind: Service
+metadata:
+  name: myshop-web-service
+  namespace: myshop
+  labels:
+    app: myshop-web
+    tier: frontend
+spec:
+  type: LoadBalancer
+  ports:
+  - port: 80
+    targetPort: 80
+    protocol: TCP
+    name: http
+  selector:
+    app: myshop-web
+    tier: frontend
+  sessionAffinity: ClientIP
