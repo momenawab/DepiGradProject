@@ -1,0 +1,58 @@
+pipeline {
+    agent any
+
+    environment {
+        DOCKERHUB_USER = "youssef32"
+        IMAGE_NAME = "php-app"
+        KUBE_CONFIG = credentials('kube-config')
+    }
+
+    stages {
+
+        stage('Checkout Code') {
+            steps {
+                git branch: 'main',
+                    url: 'https://github.com/YOUR_USERNAME/YOUR_PHP_REPO.git'
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh """
+                docker build -t $DOCKERHUB_USER/$IMAGE_NAME_BUILD_NUMBER:latest .
+                """
+            }
+        }
+
+        stage('Push Image to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'docker-hub', usernameVariable: 'USER', passwordVariable: 'PASS')]) {
+                    sh """
+                    echo $PASS | docker login -u $USER --password-stdin
+                    docker push $DOCKERHUB_USER/$IMAGE_NAME_BUILD_NUMBER:latest
+                    """
+                }
+            }
+        }
+
+        stage('Deploy to Kubernetes') {
+            steps {
+                withKubeConfig([credentialsId: 'kube-config']) {
+                    sh """
+                    kubectl set image deployment/php-app php-app=$DOCKERHUB_USER/$IMAGE_NAME_BUILD_NUMBER:latest
+                    kubectl rollout restart deployment/php-app
+                    """
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "Deployment completed successfully ✔"
+        }
+        failure {
+            echo "Build/Deployment failed ❌."
+        }
+    }
+}
