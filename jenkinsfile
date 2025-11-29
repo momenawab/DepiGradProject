@@ -12,7 +12,7 @@ pipeline {
         stage('Checkout Code') {
             steps {
                 git branch: 'main',
-                    url: 'https://github.com/YOUR_USERNAME/YOUR_PHP_REPO.git'
+                    url: 'https://github.com/momenawab/DepiGradProject'
             }
         }
 
