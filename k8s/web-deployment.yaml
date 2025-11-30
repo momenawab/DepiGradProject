@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
       - name: php-apache
-        image: myshop-web:latest
+        image: 166072979571.dkr.ecr.eu-central-1.amazonaws.com/myshop-web:latest
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 80
@@ -74,8 +74,6 @@ spec:
           timeoutSeconds: 3
       volumes:
       - name: images-storage
-        persistentVolumeClaim:
-          claimName: myshop-images-pvc
+        emptyDir: {}
       - name: logs-storage
-        persistentVolumeClaim:
-          claimName: myshop-logs-pvc
+        emptyDir: {}

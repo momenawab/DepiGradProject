@@ -39,4 +39,3 @@ spec:
   selector:
     app: myshop-web
     tier: frontend
-  sessionAffinity: ClientIP

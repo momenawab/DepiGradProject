@@ -2,45 +2,149 @@ pipeline {
     agent any
 
     environment {
-        DOCKERHUB_USER = "youssef32"
-        IMAGE_NAME = "php-app"
-        KUBE_CONFIG = credentials('kube-config')
+        // AWS Configuration
+        AWS_REGION = 'us-east-1'
+        AWS_ACCOUNT_ID = credentials('aws-account-id')
+        
+        // ECR Configuration
+        ECR_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+        ECR_REPO = 'myshop-web'
+        IMAGE_TAG = "${BUILD_NUMBER}"
+        
+        // EKS Configuration
+        EKS_CLUSTER = 'myshop-dev-eks'
+        NAMESPACE = 'myshop'
+        DEPLOYMENT_NAME = 'myshop-web'
     }
 
     stages {
-
         stage('Checkout Code') {
             steps {
+                echo '📥 Checking out code from GitHub...'
                 git branch: 'main',
                     url: 'https://github.com/momenawab/DepiGradProject'
             }
         }
 
-        stage('Build Docker Image') {
+        stage('Security Scan') {
             steps {
-                sh """
-                docker build -t $DOCKERHUB_USER/$IMAGE_NAME_BUILD_NUMBER:latest .
-                """
+                echo '🔒 Running security scan with Trivy...'
+                script {
+                    // Install Trivy if not present
+                    sh '''
+                        if ! command -v trivy &> /dev/null; then
+                            echo "Installing Trivy..."
+                            wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | sudo apt-key add -
+                            echo "deb https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | sudo tee -a /etc/apt/sources.list.d/trivy.list
+                            sudo apt-get update
+                            sudo apt-get install trivy -y
+                        fi
+                    '''
+                    
+                    // Run security scan
+                    sh 'trivy fs --severity HIGH,CRITICAL --exit-code 0 .'
+                }
             }
         }
 
-        stage('Push Image to Docker Hub') {
+        stage('Build Docker Image') {
             steps {
-                withCredentials([usernamePassword(credentialsId: 'docker-hub', usernameVariable: 'USER', passwordVariable: 'PASS')]) {
+                echo '🐳 Building Docker image...'
+                script {
                     sh """
-                    echo $PASS | docker login -u $USER --password-stdin
-                    docker push $DOCKERHUB_USER/$IMAGE_NAME_BUILD_NUMBER:latest
+                        docker build -t ${ECR_REPO}:${IMAGE_TAG} .
+                        docker tag ${ECR_REPO}:${IMAGE_TAG} ${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}
+                        docker tag ${ECR_REPO}:${IMAGE_TAG} ${ECR_REGISTRY}/${ECR_REPO}:latest
                     """
                 }
             }
         }
 
-        stage('Deploy to Kubernetes') {
+        stage('Push to ECR') {
             steps {
-                withKubeConfig([credentialsId: 'kube-config']) {
+                echo '📤 Pushing image to AWS ECR...'
+                script {
+                    withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
+                        sh """
+                            # Login to ECR
+                            aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
+                            
+                            # Push images
+                            docker push ${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}
+                            docker push ${ECR_REGISTRY}/${ECR_REPO}:latest
+                            
+                            echo "✅ Image pushed successfully!"
+                            echo "Image: ${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}"
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Deploy to EKS') {
+            steps {
+                echo '🚀 Deploying to EKS cluster...'
+                script {
+                    withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
+                        sh """
+                            # Configure kubectl
+                            aws eks update-kubeconfig --name ${EKS_CLUSTER} --region ${AWS_REGION}
+                            
+                            # Verify cluster connection
+                            kubectl cluster-info
+                            
+                            # Update deployment with new image
+                            kubectl set image deployment/${DEPLOYMENT_NAME} \
+                                php-apache=${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG} \
+                                -n ${NAMESPACE}
+                            
+                            # Wait for rollout to complete (timeout 5 minutes)
+                            kubectl rollout status deployment/${DEPLOYMENT_NAME} -n ${NAMESPACE} --timeout=5m
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Verify Deployment') {
+            steps {
+                echo '✅ Verifying deployment...'
+                script {
+                    withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
+                        sh """
+                            # Check pod status
+                            kubectl get pods -n ${NAMESPACE} -l app=${DEPLOYMENT_NAME}
+                            
+                            # Get deployment status
+                            kubectl get deployment ${DEPLOYMENT_NAME} -n ${NAMESPACE}
+                            
+                            # Run smoke test
+                            echo "Running smoke test..."
+                            SERVICE_URL=\$(kubectl get svc myshop-web-service -n ${NAMESPACE} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+                            
+                            if [ ! -z "\$SERVICE_URL" ]; then
+                                echo "Testing application at: http://\$SERVICE_URL"
+                                curl -f http://\$SERVICE_URL/ || echo "Warning: Application health check failed"
+                            else
+                                echo "Warning: LoadBalancer URL not yet available"
+                            fi
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Cleanup Old Images') {
+            steps {
+                echo '🧹 Cleaning up old Docker images...'
+                script {
                     sh """
-                    kubectl set image deployment/php-app php-app=$DOCKERHUB_USER/$IMAGE_NAME_BUILD_NUMBER:latest
-                    kubectl rollout restart deployment/php-app
+                        # Remove local images to save disk space
+                        docker rmi ${ECR_REPO}:${IMAGE_TAG} || true
+                        docker rmi ${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG} || true
+                        
+                        # Keep latest tag for next build
+                        echo "Cleanup completed"
                     """
                 }
             }
@@ -49,10 +153,53 @@ pipeline {
 
     post {
         success {
-            echo "Deployment completed successfully ✔"
+            echo '✅ ========================================='
+            echo '✅ Deployment completed successfully! 🎉'
+            echo '✅ ========================================='
+            echo "Image: ${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}"
+            echo "Cluster: ${EKS_CLUSTER}"
+            echo "Namespace: ${NAMESPACE}"
+            
+            // Optional: Send notification (configure email/Slack)
+            // emailext (
+            //     subject: "✅ Deployment Success - Build #${BUILD_NUMBER}",
+            //     body: "Deployment to ${EKS_CLUSTER} completed successfully!",
+            //     to: "your-email@example.com"
+            // )
         }
+        
         failure {
-            echo "Build/Deployment failed ❌."
+            echo '❌ ========================================='
+            echo '❌ Build/Deployment failed! 😞'
+            echo '❌ ========================================='
+            echo 'Rolling back to previous version...'
+            
+            script {
+                try {
+                    withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-credentials']]) {
+                        sh """
+                            aws eks update-kubeconfig --name ${EKS_CLUSTER} --region ${AWS_REGION}
+                            kubectl rollout undo deployment/${DEPLOYMENT_NAME} -n ${NAMESPACE}
+                            echo "Rollback completed"
+                        """
+                    }
+                } catch (Exception e) {
+                    echo "Rollback failed: ${e.message}"
+                }
+            }
+            
+            // Optional: Send notification
+            // emailext (
+            //     subject: "❌ Deployment Failed - Build #${BUILD_NUMBER}",
+            //     body: "Deployment to ${EKS_CLUSTER} failed. Check Jenkins logs.",
+            //     to: "your-email@example.com"
+            // )
+        }
+        
+        always {
+            echo '🧹 Cleaning up workspace...'
+            cleanWs()
         }
     }
 }
+

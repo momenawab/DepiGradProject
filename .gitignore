@@ -8,3 +8,15 @@
 /START_HERE.md
 /SUMMARY.txt
 docs/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfvars
+*.tfplan
+.terraform.lock.hcl
+
+# System
+.DS_Store
+Thumbs.db

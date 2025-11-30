@@ -11,7 +11,7 @@ spec:
   resources:
     requests:
       storage: 5Gi
-  storageClassName: standard
+  storageClassName: gp2
 
 ---
 # PersistentVolumeClaim for uploaded images
@@ -22,11 +22,11 @@ metadata:
   namespace: myshop
 spec:
   accessModes:
-    - ReadWriteMany
+    - ReadWriteOnce
   resources:
     requests:
       storage: 2Gi
-  storageClassName: standard
+  storageClassName: gp2
 
 ---
 # PersistentVolumeClaim for logs
@@ -37,8 +37,8 @@ metadata:
   namespace: myshop
 spec:
   accessModes:
-    - ReadWriteMany
+    - ReadWriteOnce
   resources:
     requests:
       storage: 1Gi
-  storageClassName: standard
+  storageClassName: gp2

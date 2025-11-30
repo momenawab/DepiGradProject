@@ -1,3 +1,4 @@
 <?php
-echo "Hello, my website is working!";
+header("Location: login.php");
+exit();
 ?>
